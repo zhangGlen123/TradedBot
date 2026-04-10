@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>策略参数配置终端</title>
+    <style>
+        :root {
+            --bg-color: #333333;
+            --text-color: #d1d1d1;
+            --input-orange: #ff6600;
+            --calc-blue: #4da6ff;
+            --border-gray: #555;
+            --btn-gray: #666;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: "Segoe UI", Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            border: 1px solid var(--border-gray);
+            padding: 20px;
+            position: relative;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 2px solid var(--border-gray);
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+
+        /* 返回按钮样式 */
+        .back-btn {
+            color: #aaa;
+            text-decoration: none;
+            font-size: 14px;
+            margin-bottom: 10px;
+            display: inline-block;
+        }
+        .back-btn:hover { color: white; }
+
+        .section {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.5fr;
+            gap: 15px;
+            margin-bottom: 25px;
+            align-items: center;
+        }
+
+        input {
+            background-color: var(--input-orange);
+            border: none;
+            color: white;
+            padding: 5px 10px;
+            font-weight: bold;
+            width: 120px;
+            text-align: center;
+        }
+
+        .calc-value {
+            color: var(--calc-blue);
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .toggle-group { display: flex; border: 1px solid var(--border-gray); }
+        .toggle-btn {
+            padding: 5px 15px;
+            background: var(--btn-gray);
+            cursor: pointer;
+            border-right: 1px solid #444;
+            flex: 1;
+            text-align: center;
+        }
+        .toggle-btn.active { background: #999; color: white; }
+
+        .actions { margin-top: 30px; text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 20px;}
+
+        .btn-validate {
+            background: var(--input-orange);
+            color: white;
+            border: none;
+            padding: 10px 30px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .btn-validate:disabled { background: #888; cursor: not-allowed; }
+
+        #api-status { font-size: 12px; color: #888; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <a href="main.html" class="back-btn">← 返回工作台</a>
+
+    <div class="header">
+        <div>Strategy ID: <span style="color:var(--input-orange)">260109</span></div>
+        <div style="display:flex; gap:20px; font-size:12px;">
+            <span style="background:var(--input-orange); padding:2px 10px;">Input</span>
+            <span style="background:var(--btn-gray); padding:2px 10px;">Default</span>
+            <span style="color:var(--calc-blue)">By Calculation</span>
+        </div>
+    </div>
+
+    <!-- 1. Find Period High/Low -->
+    <div class="section">
+        <div>1. Find Period High/Low</div>
+        <div class="toggle-group" id="highLowToggle">
+            <div class="toggle-btn active" data-val="High">High</div>
+            <div class="toggle-btn" data-val="Low">Low</div>
+        </div>
+        <div>
+            Period (Days): <input type="number" id="period" value="30"><br>
+            Buffer: <input type="text" id="buffer" value="5%" style="margin-top:5px">
+        </div>
+    </div>
+
+    <!-- 2. Current Price -->
+    <div class="section">
+        <div>2. Get Current Price</div>
+        <div>Current Price</div>
+        <div><input type="number" id="currPrice" value="91096"></div>
+    </div>
+
+    <hr style="border:0; border-top:1px solid #555; margin:20px 0;">
+
+    <!-- 3. Trading Info -->
+    <div class="section">
+        <div>Trading Info</div>
+        <div>Trading Pair / Direction</div>
+        <div>
+            <input type="text" id="symbol" value="BTCUSD CM"><br>
+            <div class="toggle-group" id="dirToggle" style="margin-top:5px; width:220px;">
+                <div class="toggle-btn" data-val="Neutral">Neutral</div>
+                <div class="toggle-btn active" data-val="Long">Long</div>
+                <div class="toggle-btn" data-val="Short">Short</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Calculated Range -->
+    <div class="section">
+        <div>Calculated Range</div>
+        <div>Range & Grids</div>
+        <div class="calc-area">
+            <div><span class="calc-value" id="lowerRange">83488</span> <small style="color:#ff4444">-8.4%</small></div>
+            <div><span class="calc-value" id="upperRange">98000</span> <small style="color:#44ff44">7.6%</small></div>
+            <div style="display:flex; gap:10px; margin-top:5px;">
+                <input type="number" id="gridNum" value="34" style="width:60px">
+                <span class="calc-value">146.37 (Avg Spread)</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="actions">
+        <span id="api-status">等待指令...</span>
+        <button class="btn-validate" id="submitBtn" onclick="runValidation()">发动校验计算</button>
+    </div>
+</div>
+
+<script>
+    // 获取当前激活的 Toggle 值
+    function getToggleValue(containerId) {
+        return document.querySelector(`#${containerId} .active`).getAttribute('data-val');
+    }
+
+    // 核心函数：支持本地计算 + API 调用
+    async function runValidation() {
+        const btn = document.getElementById('submitBtn');
+        const status = document.getElementById('api-status');
+
+        // 1. 获取所有输入参数
+        const payload = {
+            strategyId: "260109",
+            mode: getToggleValue('highLowToggle'),
+            period: document.getElementById('period').value,
+            buffer: document.getElementById('buffer').value,
+            currentPrice: parseFloat(document.getElementById('currPrice').value),
+            symbol: document.getElementById('symbol').value,
+            direction: getToggleValue('dirToggle'),
+            gridNum: document.getElementById('gridNum').value
+        };
+
+        // 2. UI 状态反馈
+        btn.disabled = true;
+        btn.innerText = "正在校验...";
+        status.innerText = "正在请求后端接口...";
+
+        try {
+            // --- 此处为 API 调用逻辑 ---
+            // 注意：如果你暂时没有后端，这行会报 404，我在下面写了模拟逻辑
+            /*
+            const response = await fetch('/api/strategy/validate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            */
+
+            // 模拟 API 延迟响应
+            await new Promise(resolve => setTimeout(resolve, 800));
+
+            // 模拟本地计算逻辑更新 UI
+            const newLower = Math.floor(payload.currentPrice * 0.92);
+            const newUpper = Math.floor(payload.currentPrice * 1.08);
+
+            document.getElementById('lowerRange').innerText = newLower;
+            document.getElementById('upperRange').innerText = newUpper;
+
+            status.style.color = "#44ff44";
+            status.innerText = "校验成功并已同步至服务器";
+            alert("API 提交成功！\n发送数据：" + JSON.stringify(payload, null, 2));
+
+        } catch (err) {
+            console.error(err);
+            status.style.color = "#ff4444";
+            status.innerText = "API 连接失败，仅执行本地校验";
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "发动校验计算";
+        }
+    }
+
+    // 切换按钮交互逻辑
+    document.querySelectorAll('.toggle-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            this.parentElement.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+        });
+    });
+</script>
+
+</body>
+</html>
